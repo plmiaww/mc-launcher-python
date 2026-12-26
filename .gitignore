@@ -1,11 +1,26 @@
-__pycache__/
-*.py[cod]
-*$py.class
-.venv/
-venv/
+# Rust
+target/
+Cargo.lock
+**/*.rs.bk
+*.pdb
+
+# Gra / konfiguracja
 config.json
 minecraft_data/
 *.log
+
+# Python (stary launcher)
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# IDE
 .vscode/
+.idea/
+*.swp
+*~
+
+# OS
 .DS_Store
 Thumbs.db
