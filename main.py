@@ -49,6 +49,16 @@ class MinecraftLauncherApp(ctk.CTk):
         self.loader_menu = ctk.CTkOptionMenu(
             self.sidebar_frame, values=["Vanilla", "Fabric", "Forge"], command=self._on_loader_changed
         )
+        self.loader_menu.grid(row=4, column=0, padx=20, pady=(0, 10), sticky="ew")
+        self.loader_menu.set(self.config_data.get("loader", "Vanilla"))
+
+        self.version_label = ctk.CTkLabel(self.sidebar_frame, text="Wersja Minecrafta:", font=ctk.CTkFont(size=12, weight="bold"))
+        self.version_label.grid(row=5, column=0, padx=20, pady=(5, 2), sticky="w")
+
+        self.version_menu = ctk.CTkOptionMenu(self.sidebar_frame, values=core.POPULAR_VERSIONS)
+        self.version_menu.grid(row=6, column=0, padx=20, pady=(0, 5), sticky="ew")
+        self.version_menu.set(self.config_data.get("version", "1.21.4"))
+
         self.filter_var = ctk.BooleanVar(value=self.config_data.get("only_installed", False))
         self.filter_checkbox = ctk.CTkCheckBox(
             self.sidebar_frame, text="Tylko zainstalowane lokalnie", variable=self.filter_var, command=self._on_filter_toggle
@@ -59,20 +69,39 @@ class MinecraftLauncherApp(ctk.CTk):
         self.ram_label.grid(row=8, column=0, padx=20, pady=(5, 0), sticky="w")
 
         self.ram_slider = ctk.CTkSlider(self.sidebar_frame, from_=1, to=16, number_of_steps=15, command=self._on_ram_slider)
-        self.ram_slider.grid(row=9, column=0, padx=20, pady=(0, 15), sticky="ew")
+        self.ram_slider.grid(row=9, column=0, padx=20, pady=(0, 10), sticky="ew")
         self.ram_slider.set(self.config_data.get("ram_gb", 4))
+
+        # Mod downloads (Modrinth)
+        self.mod_frame = ctk.CTkFrame(self.sidebar_frame, fg_color="transparent")
+        self.mod_frame.grid(row=10, column=0, padx=20, pady=(0, 10), sticky="ew")
+        self.mod_frame.grid_columnconfigure(0, weight=1)
+
+        self.mods_btn = ctk.CTkButton(
+            self.mod_frame, text="📦 Pobierz mod/texture pack (Modrinth)",
+            fg_color="transparent", border_width=1, text_color=("gray10", "gray90"),
+            command=self._on_mod_download_clicked
+        )
+        self.mods_btn.grid(row=0, column=0, sticky="ew")
+
+        self.mods_label = ctk.CTkLabel(
+            self.mod_frame,
+            text="Zainstalowane dodatki: 0",
+            font=ctk.CTkFont(size=11), text_color=("gray30", "gray70")
+        )
+        self.mods_label.grid(row=1, column=0, pady=(4, 0), sticky="w")
 
         self.folder_btn = ctk.CTkButton(
             self.sidebar_frame, text="📁 Otwórz folder gry", fg_color="transparent", border_width=1,
             text_color=("gray10", "gray90"), command=core.open_game_dir
         )
-        self.folder_btn.grid(row=10, column=0, padx=20, pady=(5, 15), sticky="ew")
+        self.folder_btn.grid(row=11, column=0, padx=20, pady=(5, 10), sticky="ew")
 
         self.play_btn = ctk.CTkButton(
             self.sidebar_frame, text="GRAJ", font=ctk.CTkFont(size=16, weight="bold"),
             fg_color="#2ecc71", hover_color="#27ae60", height=45, command=self._on_play_clicked
         )
-        self.play_btn.grid(row=12, column=0, padx=20, pady=(10, 25), sticky="ew")
+        self.play_btn.grid(row=13, column=0, padx=20, pady=(10, 25), sticky="ew")
 
         # Main panel
         self.main_frame = ctk.CTkFrame(self, fg_color=("gray95", "gray15"), corner_radius=0)
@@ -116,16 +145,7 @@ class MinecraftLauncherApp(ctk.CTk):
 
         self.log("[INFO] Rusty Launcher został pomyślnie uruchomiony.")
         self.log(f"[INFO] Katalog gry: {core.GAME_DIR}")
-
-        self.loader_menu.grid(row=4, column=0, padx=20, pady=(0, 10), sticky="ew")
-        self.loader_menu.set(self.config_data.get("loader", "Vanilla"))
-
-        self.version_label = ctk.CTkLabel(self.sidebar_frame, text="Wersja Minecrafta:", font=ctk.CTkFont(size=12, weight="bold"))
-        self.version_label.grid(row=5, column=0, padx=20, pady=(5, 2), sticky="w")
-
-        self.version_menu = ctk.CTkOptionMenu(self.sidebar_frame, values=core.POPULAR_VERSIONS)
-        self.version_menu.grid(row=6, column=0, padx=20, pady=(0, 5), sticky="ew")
-        self.version_menu.set(self.config_data.get("version", "1.21.4"))
+        self._refresh_addons_label()
 
     def log(self, message: str):
         def _append():
@@ -285,16 +305,156 @@ class MinecraftLauncherApp(ctk.CTk):
             self.progress_bar.set(val)
 
     def _set_controls_state(self, state: str):
-        self.play_btn.configure(state=state)
-        self.nick_entry.configure(state=state)
-        self.loader_menu.configure(state=state)
-        self.version_menu.configure(state=state)
-        self.filter_checkbox.configure(state=state)
-        self.ram_slider.configure(state=state)
+        for w in (self.play_btn, self.nick_entry, self.loader_menu,
+                  self.version_menu, self.filter_checkbox, self.ram_slider,
+                  self.mods_btn, self.folder_btn):
+            w.configure(state=state)
+
+    def _refresh_addons_label(self):
+        def _update():
+            count = core.get_installed_addons_count()
+            self.mods_label.configure(text=f"Zainstalowane dodatki: {count}")
+        self.after(0, _update)
+
+    def _on_mod_download_clicked(self):
+        if self.install_in_progress or self.is_running:
+            return
+        version_id = self.version_menu.get()
+        if version_id == "Brak zainstalowanych":
+            self.log("[ERROR] Wybierz wersję gry przed pobieraniem modów.")
+            return
+        ModBrowserWindow(self, version_id, self.loader_menu.get())
 
     def on_closing(self):
         core.save_config(self.config_data)
         self.destroy()
+
+
+class ModBrowserWindow(ctk.CTkToplevel):
+    def __init__(self, parent_app: "MinecraftLauncherApp", version_id: str, loader: str):
+        super().__init__(parent_app)
+        self.app = parent_app
+        self.version_id = version_id
+        self.loader = loader
+        self.results: list[dict] = []
+        self.search_in_progress = False
+
+        self.title(f"Przeglądarka modów — {version_id}")
+        self.geometry("620x560")
+        self.minsize(520, 420)
+        self.transient(parent_app)
+        self.grid_columnconfigure(0, weight=1)
+        self.grid_rowconfigure(2, weight=1)
+
+        self.search_frame = ctk.CTkFrame(self, fg_color="transparent")
+        self.search_frame.grid(row=0, column=0, padx=15, pady=(15, 5), sticky="ew")
+        self.search_frame.grid_columnconfigure(0, weight=1)
+
+        self.search_entry = ctk.CTkEntry(
+            self.search_frame, placeholder_text="Szukaj modów na Modrinth (np. sodium, JEI, optifine)..."
+        )
+        self.search_entry.grid(row=0, column=0, sticky="ew", padx=(0, 8))
+        self.search_entry.bind("<Return>", lambda e: self._do_search())
+
+        self.search_btn = ctk.CTkButton(self.search_frame, text="Szukaj", width=90, command=self._do_search)
+        self.search_btn.grid(row=0, column=1)
+
+        self.info_label = ctk.CTkLabel(
+            self, text=f"Wersja: {version_id} | Loader: {loader}. Wyniki filtrowane wg wersji i loadera.",
+            font=ctk.CTkFont(size=11), text_color=("gray30", "gray70")
+        )
+        self.info_label.grid(row=1, column=0, padx=15, sticky="w")
+
+        self.results_frame = ctk.CTkScrollableFrame(self, label_text="Wyniki")
+        self.results_frame.grid(row=2, column=0, padx=15, pady=5, sticky="nsew")
+        self.results_frame.grid_columnconfigure(0, weight=1)
+
+        self.status_label = ctk.CTkLabel(self, text="Wpisz frazę i kliknij Szukaj.", font=ctk.CTkFont(size=11))
+        self.status_label.grid(row=3, column=0, padx=15, pady=(0, 10), sticky="w")
+
+        self.search_entry.focus_set()
+
+    def _do_search(self):
+        if self.search_in_progress:
+            return
+        query = self.search_entry.get().strip()
+        if not query:
+            self.status_label.configure(text="Wpisz frazę wyszukiwania.")
+            return
+
+        self.search_in_progress = True
+        self.search_btn.configure(state="disabled")
+        self.status_label.configure(text="Wyszukiwanie...")
+        for w in self.results_frame.winfo_children():
+            w.destroy()
+        self.results = []
+
+        threading.Thread(target=self._search_thread, args=(query,), daemon=True).start()
+
+    def _search_thread(self, query: str):
+        results = core.search_modrinth(query, self.version_id, self.loader)
+        self.after(0, lambda: self._render_results(results))
+
+    def _render_results(self, results: list[dict]):
+        self.search_in_progress = False
+        self.search_btn.configure(state="normal")
+        self.results = results
+
+        for w in self.results_frame.winfo_children():
+            w.destroy()
+
+        if not results:
+            self.status_label.configure(text="Brak wyników dla wybranej wersji/loadera.")
+            return
+
+        self.status_label.configure(text=f"Znaleziono {len(results)} wyników. Kliknij 'Pobierz'.")
+        for idx, item in enumerate(results):
+            row = ctk.CTkFrame(self.results_frame, fg_color=("gray85", "gray25"), corner_radius=8)
+            row.grid(row=idx, column=0, padx=4, pady=4, sticky="ew")
+            row.grid_columnconfigure(0, weight=1)
+
+            title = ctk.CTkLabel(row, text=item["title"], font=ctk.CTkFont(size=13, weight="bold"), anchor="w")
+            title.grid(row=0, column=0, padx=10, pady=(8, 0), sticky="w")
+
+            desc = item["description"] or ""
+            if len(desc) > 90:
+                desc = desc[:90] + "..."
+            desc_label = ctk.CTkLabel(row, text=desc, font=ctk.CTkFont(size=11), anchor="w",
+                                      text_color=("gray25", "gray75"))
+            desc_label.grid(row=1, column=0, padx=10, pady=(0, 8), sticky="w")
+
+            btn = ctk.CTkButton(row, text="Pobierz", width=80,
+                                command=lambda i=item: self._download_mod(i))
+            btn.grid(row=0, column=1, rowspan=2, padx=10, pady=8)
+
+    def _download_mod(self, item: dict):
+        threading.Thread(target=self._download_thread, args=(item,), daemon=True).start()
+
+    def _download_thread(self, item: dict):
+        slug = item["slug"]
+        self.after(0, lambda: self.status_label.configure(text=f"Pobieranie plików dla: {item['title']}..."))
+
+        files = core.get_modrinth_files(slug, self.version_id, self.loader)
+        if not files:
+            # Fallback: any file regardless of version filter
+            files = core.get_modrinth_files(slug)
+
+        if not files:
+            self.after(0, lambda: self.status_label.configure(text="Nie znaleziono plików do pobrania."))
+            return
+
+        file_info = files[0]
+        tmp_dir = core.GAME_DIR / "downloads"
+        saved_path = core.download_modrinth_file(file_info["url"], tmp_dir, self.app.log)
+        if not saved_path:
+            return
+
+        installed = core.install_mod_for_version(self.version_id, saved_path, self.app.log)
+        if installed:
+            self.after(0, lambda: self.status_label.configure(text=f"Zainstalowano: {item['title']}"))
+            self.app.log(f"[MOD] Dodatek '{item['title']}' został zainstalowany dla {self.version_id}.")
+            self.app._refresh_addons_label()
+
 
 if __name__ == "__main__":
     app = MinecraftLauncherApp()

@@ -1,11 +1,15 @@
 import os
+import re
 import sys
 import json
 import uuid
 import hashlib
 import shutil
+import zipfile
 import subprocess
+import tempfile
 from pathlib import Path
+import requests
 import minecraft_launcher_lib as mll
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -219,3 +223,125 @@ def open_game_dir():
         subprocess.run(["open", str(GAME_DIR)])
     else:
         subprocess.run(["xdg-open", str(GAME_DIR)])
+
+# ---------------------------------------------------------------------------
+# Modrinth mod/addon integration
+# ---------------------------------------------------------------------------
+MODRINTH_API = "https://api.modrinth.com/v2"
+
+def search_modrinth(query: str, game_version: str | None = None,
+                   loader: str | None = None) -> list[dict]:
+    """
+    Search Modrinth for mods/addons matching the query.
+    Returns a list of dicts: {slug, title, description, icon_url, project_id}
+    """
+    facets = []
+    if game_version:
+        facets.append(f'["versions:{game_version}"]')
+    if loader and loader.lower() in ("fabric", "forge", "quilt"):
+        facets.append(f'["categories:{loader.lower()}"]')
+
+    params = {"query": query, "limit": 20}
+    if facets:
+        params["facets"] = "[" + ",".join(facets) + "]"
+
+    try:
+        resp = requests.get(f"{MODRINTH_API}/search", params=params, timeout=10)
+        resp.raise_for_status()
+        hits = resp.json().get("hits", [])
+        results = []
+        for h in hits:
+            results.append({
+                "slug": h["slug"],
+                "title": h["title"],
+                "description": h.get("description", ""),
+                "icon_url": h.get("icon_url"),
+                "project_id": h["project_id"],
+            })
+        return results
+    except Exception:
+        return []
+
+def get_modrinth_files(project_slug: str, game_version: str | None = None,
+                       loader: str | None = None) -> list[dict]:
+    """
+    Get downloadable files for a Modrinth project.
+    Returns list of {name, url, file_size} for the best-matching game version.
+    """
+    try:
+        resp = requests.get(
+            f"{MODRINTH_API}/project/{project_slug}/version",
+            params={"game_versions": f'["{game_version}"]' if game_version else "",
+                    "loaders": f'["{loader.lower()}"]' if loader and loader.lower() != "vanilla" else ""},
+            timeout=10
+        )
+        resp.raise_for_status()
+        versions = resp.json()
+        files = []
+        for v in versions:
+            for f in v.get("files", []):
+                if f.get("primary"):
+                    files.append({"name": f["filename"], "url": f["url"],
+                                   "file_size": f.get("size", 0)})
+        return files
+    except Exception:
+        return []
+
+def download_modrinth_file(url: str, dest_dir: Path, log_callback=None) -> str | None:
+    """
+    Download a file from Modrinth to dest_dir. Returns the saved path or None.
+    """
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    filename = url.split("/")[-1].split("?")[0]
+    dest_path = dest_dir / filename
+    try:
+        if log_callback:
+            log_callback(f"[MOD] Pobieranie: {filename}")
+        resp = requests.get(url, stream=True, timeout=30)
+        resp.raise_for_status()
+        with open(dest_path, "wb") as f:
+            for chunk in resp.iter_content(chunk_size=8192):
+                f.write(chunk)
+        if log_callback:
+            log_callback(f"[MOD] Zapisano: {dest_path}")
+        return str(dest_path)
+    except Exception as e:
+        if log_callback:
+            log_callback(f"[ERROR] Błąd pobierania: {e}")
+        return None
+
+def install_mod_for_version(version_id: str, mod_path: str,
+                            log_callback=None) -> bool:
+    """
+    Copy a downloaded .jar/.zip mod into the correct mods folder for the
+    given version (handles Fabric/Forge/Vanilla layout).
+    """
+    try:
+        loader_lower = version_id.lower()
+        if "fabric" in loader_lower:
+            mods_dir = GAME_DIR / "mods"
+        elif "forge" in loader_lower:
+            mods_dir = GAME_DIR / "mods"
+        else:
+            mods_dir = GAME_DIR / "mods"
+        mods_dir.mkdir(parents=True, exist_ok=True)
+        dest = mods_dir / Path(mod_path).name
+        shutil.copy2(mod_path, dest)
+        if log_callback:
+            log_callback(f"[MOD] Zainstalowano: {dest.name}")
+        return True
+    except Exception as e:
+        if log_callback:
+            log_callback(f"[ERROR] Błąd instalacji moda: {e}")
+        return False
+
+def get_installed_addons_count() -> int:
+    """Return count of installed addon files in the mods folder."""
+    try:
+        mods_dir = GAME_DIR / "mods"
+        if mods_dir.is_dir():
+            return len(list(mods_dir.glob("*.jar")) + list(mods_dir.glob("*.zip")))
+    except Exception:
+        pass
+    return 0
+
