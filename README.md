@@ -15,7 +15,7 @@ Nowoczesny, desktopowy launcher dla Minecrafta, napisany w Pythonie przy użyciu
 
 1. Sklonuj repozytorium:
    ```bash
-   git clone <URL_REPO>
+   git clone https://github.com/plmiaww/mc-launcher-python
    cd rusty_launcher
    ```
 2. Stwórz wirtualne środowisko i zainstaluj zależności:
